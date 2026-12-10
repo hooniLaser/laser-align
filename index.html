@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>레이저 스크라이버 광학계 정렬 게임</title>
+<meta name="claude:search" content="UV 355nm 레이저 스크라이버 광학계를 미러 5개로 정렬하는 시뮬레이션 게임. 각 미러 마운트는 X·Y·Z 수동 스테이지 위에 올려져 있어 빔이 미러 중심(기구적 센터)에 오도록 위치를 잡고, 상하·좌우 노브로 다음 지름 30mm 고정 타깃의 정중앙에 빔을 넣는다. 감쇠기, 빔 확대기, 갈바노 스캐너, f-theta 렌즈를 지나 고정된 작업면 타깃까지 빔을 보낸다. 형광 타깃을 직접 보는 작업자 시점과 평면도·수치가 있는 엔지니어 화면을 오간다.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 실험실 장비 패널 — 정밀하고 차분, 게임은 장비 하우징 속 모니터처럼
+   IDEA: XYZ 수동 스테이지 위 미러 마운트를 기구적으로 센터링하고, 다음 Ø20 고정 타깃에 빔을 넣는 정렬 작업
+   PICTURE: 작업자 시점의 큰 타깃 카드 + 스테이지 위 미러 마운트(센터 캡) / 엔지니어 화면의 평면도·카드·작업면
+   COLOUR and TYPE: 무광 차콜 테이블, 형광 연두 카드, 바이올렛 355nm 빔 / IBM Plex Sans KR + Rajdhani 숫자
+   LAYOUT: 화면 전환 탭, 왼쪽 시야, 오른쪽 조작 패널 — 좁으면 세로로 */
+:root{color-scheme:light dark;--bg:light-dark(#e6e8eb,#15181c);--panel:light-dark(#f7f8f9,#1f242a);--ink:light-dark(#14171b,#e7eaee);--mute:light-dark(#5b636d,#98a2ad);--line:light-dark(#c9ced4,#323942);--las:#8a5cff;--card:#dbe94a;--ok:#1f9d55;--bad:#e0572b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:Rajdhani,"IBM Plex Sans KR",sans-serif;font-variant-numeric:tabular-nums;font-weight:600}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 10px;cursor:pointer}
+button:hover{border-color:var(--las)}button:focus-visible,input:focus-visible{outline:2px solid var(--las);outline-offset:2px}
+button.on{background:var(--las);color:#fff;border-color:var(--las)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:16px max(2vw,12px) 10px;display:flex;flex-wrap:wrap;gap:10px 20px;align-items:end;justify-content:space-between}
+h1{margin:0;font-size:clamp(22px,2.8vw,32px);line-height:1.05;text-wrap:balance}
+.sub{color:var(--mute);font-size:14px}
+.stat{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 12px;font-size:14px;white-space:nowrap}
+.chip b{font-family:Rajdhani,sans-serif;font-size:18px;margin-left:4px}
+.seg{display:flex;gap:4px;flex-wrap:wrap}.seg button{min-height:36px;font-size:14px}
+.tabs{display:flex;gap:6px;padding:0 max(2vw,12px) 10px;flex-wrap:wrap}.tabs button{font-weight:700;min-height:44px;padding:0 18px}
+</style>
+<header>
+  <div><h1>레이저 스크라이버 광학계 정렬</h1>
+  <div class="sub">UV Laser 355 nm → M1 → M2 → ATT → M3 → BET ×3 (빔 확대 Ø3 → Ø9 mm) → M4 → M5 → Scanner → F-theta Lens → 작업면 고정 타깃</div></div>
+  <div class="stat">
+    <div class="seg" id="diff"><button data-d="0">쉬움</button><button data-d="1" class="on">보통</button><button data-d="2">어려움</button></div>
+    <span class="chip">시간<b id="cT">0.0</b>s</span>
+    <span class="chip">조작<b id="cM">0</b></span>
+    <button id="bHelp" style="min-height:36px;font-weight:700">? 도움말</button>
+  </div>
+</header>
+<div class="tabs" id="vtabs"><button data-v="op" class="on">작업자 시점</button><button data-v="eng">엔지니어 화면</button></div>
+
+<style>
+main{display:grid;gap:12px;padding:0 max(2vw,12px) 16px}
+main.op{grid-template-columns:minmax(0,1fr) minmax(300px,380px);grid-template-areas:"op ctl" "lay ctl";align-items:start}
+main.eng{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(300px,.95fr);grid-template-areas:"lay work ctl" "cards cards ctl"}
+main.op .eng,main.eng .op{display:none!important}
+@media(max-width:1150px){main.eng{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"lay work" "cards ctl"}}
+@media(max-width:800px){main.op,main.eng{grid-template-columns:minmax(0,1fr);grid-template-areas:"op" "lay" "work" "ctl" "cards"}}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+.box h2{margin:0 0 8px;font-size:15px;font-weight:700;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.box h2 small{font-weight:400;color:var(--mute)}
+.cv{position:relative;border-radius:8px;overflow:hidden;background:#101317}
+.cv canvas{position:absolute;inset:0;width:100%;height:100%}
+.opt{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px;font-size:13px;color:var(--mute)}
+.opt button{min-height:32px;font-size:13px;padding:0 8px}
+.lamps{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.lamp{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);font-size:13px;line-height:1.25}
+.lamp i{width:11px;height:11px;border-radius:50%;background:var(--bad);box-shadow:0 0 7px var(--bad);flex:none}
+.lamp.ok i{background:var(--ok);box-shadow:0 0 7px var(--ok)}
+</style>
+<main class="op" id="main">
+
+<style>
+.opg{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px}
+@media(max-width:1000px){.opg{grid-template-columns:minmax(0,1fr)}}
+.ttabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.ttabs button{min-height:36px;font-size:13px;padding:0 9px}
+.ttabs button i,.msel button i{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:5px;vertical-align:2px}
+.ttabs button.ok i,.msel button.ok i{background:var(--ok)}
+#opTW{aspect-ratio:1/1}
+.hold{margin-top:10px}.hrow{display:flex;gap:6px;flex-wrap:wrap}.hrow>button{flex:1 1 240px;font-weight:700}.hrow .k{font-family:Rajdhani,sans-serif;color:var(--mute);margin-left:6px}
+.hrow>button.on .k{color:#e6dbff}.hsel{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;margin-top:8px;font-size:14px;font-weight:700}.hsel .seg button{flex:1;min-height:38px;font-weight:700}
+.hg{display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.hg.show{display:grid}.hg.three{grid-template-columns:minmax(0,1fr);max-width:440px;margin-inline:auto}.hg.three>div:not(#hDn){display:none}.hg:not(.three) #hDn{display:none}.hg b{display:block;line-height:1.3}
+.hg b{font-size:14px}.hg .o{font-size:13px;color:var(--mute)}.hv{aspect-ratio:1/1;margin:4px 0}#opMW{aspect-ratio:1/1.5}
+.say{font-size:14px;color:var(--mute);margin:8px 0 0;line-height:1.5}.say b{color:var(--ink)}
+</style>
+<section class="box op" style="grid-area:op">
+  <div class="ttabs" id="ttabs"></div>
+  <div class="opg">
+    <div><div class="cv" id="opTW"><canvas id="opT"></canvas></div><p class="say" id="opSay"></p>
+      <div class="hold"><div class="hrow"><button id="bHold" aria-pressed="false">＋ 십자 타깃 홀더 2개 장착 (입사부·출사부) <span class="k">H</span></button></div><div class="hrow" style="margin-top:6px"><button id="bSeg" aria-pressed="false">＋ 2점 정렬 홀더 장착 <span class="k">J</span></button><div class="seg" id="segSel"><button data-g="0">M1→M2</button><button data-g="1" class="on">M2→M3</button><button data-g="2">M3→M4</button><button data-g="3">M4→M5</button></div></div><div class="hsel"><span id="ht1L">타깃1 (입사부)</span><div class="seg" id="ht1"><button data-h="+" class="on">십자 +</button><button data-h="x">대각 ×</button></div><span id="ht2L">타깃2 (출사부)</span><div class="seg" id="ht2"><button data-h="+" class="on">십자 +</button><button data-h="x">대각 ×</button></div><span>와이어 굵기</span><div class="seg" id="wire"><button data-w="0.1">0.1 mm</button><button data-w="0.2" class="on">0.2 mm</button><button data-w="0.5">0.5 mm</button></div></div>
+      <div class="hg" id="hg"><div><b id="hInT">입사부 홀더</b><div class="cv hv"><canvas id="hIn"></canvas></div><span class="o" id="hInO"></span></div><div><b id="hOutT">출사부 홀더</b><div class="cv hv"><canvas id="hOut"></canvas></div><span class="o" id="hOutO"></span></div><div id="hDn"><b id="hDnT">하류 확인</b><div class="cv hv"><canvas id="hDnC"></canvas></div><span class="o" id="hDnO"></span></div></div>
+      <p class="say" id="hSay" style="display:none">홀더는 미러 마운트 몸체(스테이지와 함께 이동)에 끼워져 마운트의 기구 축을 표시합니다. 노브는 마운트 안의 미러만 기울이므로 <b>출사부</b> 빔만 움직이고, 스테이지는 마운트 전체를 옮기므로 <b>입사부·출사부</b> 모두 움직입니다. 홀더의 와이어(굵기 0.1/0.2/0.5 mm 선택, 타깃1·타깃2 각각 십자 또는 대각)가 빔을 가려, 하류 타깃의 빔 자국에 와이어 그림자가 생깁니다. 그림자 교차점이 빔 중심에 오면 빔이 마운트 축 중심을 지나는 것입니다.</p></div></div>
+    <div><div class="cv" id="opMW"><canvas id="opM"></canvas></div>
+      <p class="say"><b>①</b> 미러 앞에 끼운 십자 캡에 빔이 맞은 자리입니다. 빨간 점이 미러 센터입니다. 수동 스테이지로 미러를 움직여 빔 자국을 빨간 점에 맞추세요(Z = 위아래, 초록 방향 = 좌우). <b>②</b> 미러는 스테이지 중심에 본딩되어 스테이지와 함께 움직입니다. 실제 입사·반사 빔이 미러 센터(빨간 점)에서 얼마나 비켜 맞는지 위에서 본 모습입니다. 노브는 미러 각도만 바꾸므로 ①의 자국은 거의 그대로이고 왼쪽 타깃 카드의 빔이 움직입니다. <label style="white-space:nowrap"><input type="checkbox" id="follow" checked> 조정 중인 미러의 다음 타깃 자동 보기</label></p></div>
+  </div>
+</section>
+
+<style>#layW{aspect-ratio:1.37/1}main.op #layW{max-width:760px;margin-inline:auto}#workW{aspect-ratio:1/1}</style>
+<section class="box" style="grid-area:lay">
+  <h2>광학 테이블 평면도 <small>미러를 눌러 선택 · 편차 과장 표시</small></h2>
+  <div class="cv" id="layW"><canvas id="lay"></canvas></div>
+  <div class="opt">편차 과장:<button data-k="1">×1</button><button data-k="10" class="on">×10</button><button data-k="40">×40</button></div>
+</section>
+<section class="box eng" style="grid-area:work">
+  <h2>작업면 고정 타깃 (F-theta Lens 초점면) <small id="wScale"></small></h2>
+  <div class="cv" id="workW"><canvas id="work"></canvas></div>
+  <div class="lamps" id="lamps"></div>
+</section>
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
+.cd{border:1px solid var(--line);border-radius:8px;padding:5px;font-size:12px;line-height:1.3;cursor:pointer}
+.cd .cv{aspect-ratio:1/1}.cd b{font-size:13px}.cd .o{color:var(--mute);white-space:nowrap}
+.cd.ok{border-color:var(--ok)}
+</style>
+<section class="box eng" style="grid-area:cards">
+  <h2>미러 센터 캡 · Ø20 고정 타깃 <small>점선 = 허용 0.2 mm · 눌러서 작업자 시점으로</small></h2>
+  <div class="cards" id="cards"></div>
+</section>
+
+<style>
+.msel{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:8px}
+.msel button{font-family:Rajdhani,sans-serif;font-size:18px;font-weight:700;padding:0 4px}
+.knobs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.knob{text-align:center;border:1px solid var(--line);border-radius:10px;padding:6px}
+.knob svg{width:90px;height:90px;touch-action:none;cursor:grab;display:block;margin:2px auto}
+.knob .row{display:flex;gap:4px}.knob .row button{flex:1;font-size:18px}
+.knob .t{font-size:19px}.knob small{display:block;color:var(--mute);font-size:12px;line-height:1.3}
+.steps{display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;align-items:center;font-size:13px;color:var(--mute)}
+.steps button{min-height:32px;font-size:13px;padding:0 8px}
+.ax{display:grid;grid-template-columns:1.6em minmax(0,1fr) 40px 40px 5.2em;gap:4px;align-items:center;margin-top:6px}
+.ax b{font-family:Rajdhani,sans-serif;font-size:19px}.ax input{width:100%;accent-color:var(--las);height:28px}
+.ax .v{text-align:right;font-size:18px;white-space:nowrap}
+.note{font-size:12.5px;color:var(--mute);margin:6px 0 0;line-height:1.45}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 3px;border-top:1px solid var(--line);text-align:left;font-weight:400}
+td.r,th.r{text-align:right;white-space:nowrap}th{color:var(--mute)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.acts button{flex:1 1 110px;font-size:14px}
+#ans{display:none;margin-top:8px;max-height:420px;overflow:auto}#ans.show{display:block}.hi{color:var(--ok)}
+</style>
+<section style="grid-area:ctl;display:grid;gap:12px;align-content:start">
+  <div class="box">
+    <h2>미러 선택 <small>점 = 미러 센터 상태 · 키 1–5</small></h2>
+    <div class="msel" id="msel"></div>
+    <h2 style="margin-top:4px"><span id="mTitle">M1 미러 마운트</span> <small>NB1-K08 1″ · 1회전 = 8 mrad</small></h2>
+    <div class="knobs">
+      <div class="knob"><div style="font-weight:700">상하 노브 <span style="color:var(--mute);font-weight:400">W/S</span></div>
+        <svg id="kv" viewBox="-60 -60 120 120" aria-label="상하 노브"></svg>
+        <div class="t num"><span id="kvv">0</span></div>
+        <div class="row"><button data-n="v" data-d="-1" aria-label="상하 반시계">⟲</button><button data-n="v" data-d="1" aria-label="상하 시계">⟳</button></div>
+        <small>빔 상하 √2·θ</small></div>
+      <div class="knob"><div style="font-weight:700">좌우 노브 <span style="color:var(--mute);font-weight:400">A/D</span></div>
+        <svg id="kh" viewBox="-60 -60 120 120" aria-label="좌우 노브"></svg>
+        <div class="t num"><span id="khv">0</span></div>
+        <div class="row"><button data-n="h" data-d="-1" aria-label="좌우 반시계">⟲</button><button data-n="h" data-d="1" aria-label="좌우 시계">⟳</button></div>
+        <small>빔 좌우 2·θ</small></div>
+    </div>
+    <div class="steps">노브 스텝:<button data-s="0.25">1/4</button><button data-s="0.05" class="on">1/20</button><button data-s="0.01">1/100</button><button data-s="0.002">1/500</button></div>
+  </div>
+  <div class="box">
+    <h2><span id="sTitle">M1 수동 스테이지</span> <small>마운트 하부 XYZ ±10 mm · ←→↑↓ Q/E</small></h2>
+    <div class="ax"><b>X</b><input type="range" id="sX" min="-10" max="10" step="0.01" value="0"><button data-a="x" data-d="-1">−</button><button data-a="x" data-d="1">+</button><span class="v num"><span id="vX"></span></span></div>
+    <div class="ax"><b>Y</b><input type="range" id="sY" min="-10" max="10" step="0.01" value="0"><button data-a="y" data-d="-1">−</button><button data-a="y" data-d="1">+</button><span class="v num"><span id="vY"></span></span></div>
+    <div class="ax"><b>Z</b><input type="range" id="sZ" min="-10" max="10" step="0.01" value="0"><button data-a="z" data-d="-1">−</button><button data-a="z" data-d="1">+</button><span class="v num"><span id="vZ"></span></span></div>
+    <div class="steps">스테이지 스텝:<button data-m="1">1</button><button data-m="0.1" class="on">0.1</button><button data-m="0.01">0.01 mm</button></div>
+    <p class="note" id="sNote"></p>
+  </div>
+  <div class="box">
+    <div class="eng"><h2>측정값</h2><table><tbody id="rd"></tbody></table></div>
+    <div class="acts"><button id="bAns">정답 보기</button><button id="bSolve">정답으로 이동</button><button id="bReset">처음 상태로</button><button id="bNew">새 배치</button></div>
+    <div id="ans"><table><thead><tr><th>항목</th><th class="r">현재</th><th class="r">정답</th><th class="r">차이</th></tr></thead><tbody id="ansT"></tbody></table></div>
+  </div>
+</section>
+</main>
+
+<style>
+.guide{padding:0 max(2vw,12px) 28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}
+.guide h3{margin:0 0 6px;font-size:16px}.guide p,.guide ol{margin:0;font-size:14.5px;color:var(--mute)}.guide ol{padding-left:1.2em}
+#help{position:fixed;inset:0;display:none;place-items:center;background:rgba(10,12,16,.65);z-index:6;padding:16px}
+#help.show{display:grid}
+#help .hb{max-width:760px;width:100%;max-height:calc(100vh - 32px);overflow:auto;padding:26px 28px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+#help h2{margin:0 0 4px;font-size:26px;line-height:1.15}#help .lead{margin:0 0 14px;color:var(--mute);font-size:15px}
+#help h3{margin:16px 0 6px;font-size:16px;color:var(--las)}
+#help ol,#help ul{margin:0;padding-left:1.25em;font-size:15px;line-height:1.55}#help li{margin:3px 0}
+#help .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px;align-items:center}
+#help kbd{font-family:Rajdhani,sans-serif;font-weight:700;font-size:15px;padding:2px 8px;border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;background:var(--bg);white-space:nowrap}
+#help .foot{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:18px;font-size:14px;color:var(--mute)}
+#help .foot button{min-height:44px;padding:0 22px;font-weight:700}
+#win{position:fixed;inset:0;display:none;place-items:center;background:rgba(10,12,16,.6);z-index:5;padding:16px}
+#win .box{max-width:440px;text-align:center;padding:22px}
+#win .stars{font-size:40px;color:var(--card);letter-spacing:6px}
+</style>
+<div class="guide">
+  <div class="box"><h3>정렬 순서 (미러마다 반복)</h3><ol>
+    <li>미러를 고르고 <b>수동 스테이지 X·Y·Z</b>로 빔이 미러 센터 캡 중앙에 오게 합니다. 이 미러가 기구적으로 센터에 놓였는지 보는 단계입니다.</li>
+    <li><b>상하·좌우 노브</b>로 다음 Ø20 고정 타깃 정중앙에 빔을 넣습니다.</li>
+    <li>M1 → M2 → M3 → M4 → M5 순서로 진행하고, 하류에서 틀어지면 상류로 돌아가 다시 잡습니다.</li>
+    <li>M5까지 맞으면 빔이 Scanner를 지나 작업면 고정 타깃 중심(20 µm 이내)에 떨어져야 합니다.</li></ol></div>
+  <div class="box"><h3>수동 스테이지가 빔에 주는 영향</h3><p>45° 미러는 Z로 움직이거나 미러면을 따라(X와 Y를 같은 양만큼 함께) 움직이면 빔 경로는 그대로이고 미러 위 위치만 바뀝니다. 미러면에 수직한 방향 성분으로 움직이면 반사된 빔이 같은 양만큼 평행 이동해 다음 타깃에서 위치가 바뀝니다. 노브는 각도를 바꾸므로 거리에 비례해 오차가 커지고, M3 뒤 BET(빔 확대기)는 각도 오차를 1/3, 위치 오차를 3배로 바꿉니다. F-theta Lens는 각도를 위치로 바꿉니다(x = f·θ, f = 510 mm).</p></div>
+  <div class="box"><h3>시뮬레이션 조건</h3><p>빔 Ø3.0 mm(1/e², 확대 후 Ø9), λ 355 nm, 10.7 W. 미러마다 마운트 설치 위치 오차(X·Y·Z)와 틸트 오차가 무작위로 들어가고, 정답은 그 오차를 상쇄하는 스테이지 위치와 노브 회전수입니다. 클리핑은 가우시안 빔을 수치적분해 계산합니다. 부품 간 거리와 노브 감도(8 mrad/회전)는 예시 가정값입니다.</p></div>
+</div>
+<div id="help" role="dialog" aria-modal="true" aria-labelledby="helpT"><div class="hb">
+  <h2 id="helpT">레이저 스크라이버 광학계 정렬 게임</h2>
+  <p class="lead">UV Laser에서 나온 빔을 미러 5개로 꺾어 ATT · BET(빔 확대 ×3) · Scanner · F-theta Lens를 지나 작업면 타깃 정중앙에 보내면 클리어입니다.</p>
+  <h3>목표</h3>
+  <ul><li>미러 M1~M5 각각의 <b>센터 캡</b> 중앙(빨간 점)에 빔이 맞을 것</li><li>모든 <b>Ø20 고정 타깃</b> 중앙에서 0.2 mm 이내 — 맞으면 테두리가 초록으로 바뀝니다</li><li>작업면 타깃 중심에서 <b>20 µm 이내</b>, 빔이 가장자리에서 잘리지 않을 것</li></ul>
+  <h3>미러 하나 맞추는 순서</h3>
+  <ol><li>미러를 고릅니다 (버튼 M1~M5 또는 평면도에서 클릭).</li><li><b>수동 스테이지</b>로 빔 자국을 센터 캡의 빨간 점에 맞춥니다. Z = 위아래, X·Y를 같은 양만큼 함께 = 좌우.</li><li><b>상하·좌우 노브</b>로 다음 Ø20 타깃 정중앙에 빔을 넣습니다. 1/4 → 1/20 → 1/100 스텝으로 줄여 가세요.</li><li>M1부터 M5까지 반복하고, 하류가 틀어지면 위 미러로 돌아갑니다. 마지막엔 M5를 1/500 스텝으로.</li></ol>
+  <h3>조작 키</h3>
+  <div class="keys"><span><kbd>1</kbd>–<kbd>5</kbd></span><span>미러 M1~M5 선택</span>
+  <span><kbd>W</kbd> <kbd>S</kbd></span><span>상하 노브</span><span><kbd>A</kbd> <kbd>D</kbd></span><span>좌우 노브</span>
+  <span><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></span><span>스테이지 X · Y</span><span><kbd>Q</kbd> <kbd>E</kbd></span><span>스테이지 Z</span>
+  <span><kbd>H</kbd></span><span>선택 미러 입사부·출사부에 십자 타깃 홀더 장착</span><span><kbd>J</kbd></span><span>2점 정렬 홀더 (구간 선택, 하류 확인 카드로 봄)</span></div>
+  <h3>화면</h3>
+  <ul><li><b>작업자 시점</b>: 형광 타깃과 센터 캡을 눈으로 보며 맞추는 화면 (숫자 없음)</li><li><b>엔지니어 화면</b>: 평면도 · 수치 · 모든 카드를 한눈에</li><li>막히면 <b>정답 보기</b>로 차이를 확인할 수 있어요. 난이도는 오른쪽 위에서 바꿉니다.</li></ul>
+  <div class="foot"><label><input type="checkbox" id="helpNo"> 다음부터 자동으로 띄우지 않기</label><button id="helpClose" class="on">시작하기</button></div>
+</div></div>
+<div id="win"><div class="box"><h2 style="justify-content:center;font-size:24px">정렬 완료</h2><div class="stars" id="wStars"></div><p id="wTxt" style="color:var(--mute)"></p><div class="acts"><button id="wClose">계속 보기</button><button id="wNew" class="on">새 배치 →</button></div></div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const add=(a,b,s=1)=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s],sub=(a,b)=>add(a,b,-1);
+const nrm=a=>{const l=Math.hypot(...a);return a.map(x=>x/l)};
+const rot=(v,k,t)=>{const c=Math.cos(t),s=Math.sin(t),kv=cross(k,v),kd=dot(k,v);return [0,1,2].map(i=>v[i]*c+kv[i]*s+k[i]*kd*(1-c))};
+const Z=[0,0,1],rnd=(a,b)=>a+Math.random()*(b-a),sgn=()=>Math.random()<.5?-1:1;
+const FONT='"IBM Plex Sans KR",sans-serif';
+
+/* ---------- 광학계 (mm) ---------- */
+const WIRE=0.5,HD=30,MR=0.008,F=510,LAM=0.355,W0=1.5,MAG=3,P0=10.7,TOL_I=0.2,TOL_E=0.02;
+const mir=(id,P,din,dout,fixed)=>({k:'m',id,P,din,n0:nrm(sub(dout,din)),R:fixed?30:12.7,CA:fixed?30:10.15,fixed});
+const tgt=(id,name,P,ax)=>({k:'t',id,name,P,ax,R:10});
+const SEQ=[
+  mir('M1',[200,0,0],[1,0,0],[0,1,0]),
+  tgt('T2','M2 앞 타깃',[200,150,0],[0,1,0]),
+  mir('M2',[200,180,0],[0,1,0],[1,0,0]),
+  {k:'i',id:'A',name:'ATT 입구',P:[300,180,0],ax:[1,0,0],R:9},
+  tgt('T3','M3 앞 타깃',[530,180,0],[1,0,0]),
+  mir('M3',[560,180,0],[1,0,0],[0,1,0]),
+  {k:'x',id:'B',name:'BET 입구',P:[560,230,0],ax:[0,1,0],L:250,Rin:5.5,Rout:12},
+  tgt('T4','M4 앞 타깃',[560,525,0],[0,1,0]),
+  mir('M4',[560,540,0],[0,1,0],[1,0,0]),
+  tgt('T5','M5 앞 타깃',[790,540,0],[1,0,0]),
+  mir('M5',[820,540,0],[1,0,0],[0,1,0]),
+  {k:'i',id:'D',name:'Scanner 입사구',P:[820,660,0],ax:[0,1,0],R:7},
+  mir('GX',[820,700,0],[0,1,0],[1,0,0],true),
+  mir('GY',[836.42,700,0],[1,0,0],[0,0,-1],true)];
+const MIRS=SEQ.filter(e=>e.k==='m'&&!e.fixed),LENS=[836.42,700];
+const TGT=['T2','A','T3','B','T4','T5','D'],NAME={};SEQ.forEach(e=>NAME[e.id]=e.name||e.id);NAME.E='작업면 타깃';
+const NEXT=['T2','T3','T4','T5','D'];
+
+/* 가우시안 빔이 지금까지 거친 모든 조리개(타원)를 동시에 통과하는 비율 — 빔 단면 좌표 */
+/* 홀더 장착 위치: 마운트 모드(선택 미러 IN=타깃1, OUT=타깃2) / 2점 정렬(Mi OUT=타깃1, Mi+1 IN=타깃2) */
+function holderOn(i,port){if(S.hold&&i===S.sel)return port==='in'?S.ht1:S.ht2;if(S.hseg){if(i===S.segI&&port==='out')return S.ht1;if(i===S.segI+1&&port==='in')return S.ht2}return null}
+function holderViews(){if(S.hold){const m=MIRS[S.sel].id,o=R.out[m];return [{rec:o&&o.hin,m,port:'입사부',tag:'타깃1 '+m+' IN',typ:S.ht1},{rec:o&&o.hout,m,port:'출사부',tag:'타깃2 '+m+' OUT',typ:S.ht2}]}
+  if(S.hseg){const a=MIRS[S.segI].id,b=MIRS[S.segI+1].id,oa=R.out[a],ob=R.out[b];return [{rec:oa&&oa.hout,m:a,port:'출사부',tag:'타깃1 '+a+' OUT',typ:S.ht1},{rec:ob&&ob.hin,m:b,port:'입사부',tag:'타깃2 '+b+' IN',typ:S.ht2}]}return null}
+function transClips(w,cl){const N=28;let a=0,t=0;for(let i=0;i<N;i++)for(let j=0;j<N;j++){const x=(i+.5)/N*4*w-2*w,y=(j+.5)/N*4*w-2*w,g=Math.exp(-2*(x*x+y*y)/(w*w));t+=g;let ok=true;for(const c of cl){if(((x-c.cu)/c.ru)**2+((y-c.cv)/c.rv)**2>1){ok=false;break}}if(ok)a+=g}return a/t}
+
+let G,S;const DIFF=[[.03,.1,.5,1.5],[.08,.25,1,3.5],[.2,.5,2,6]];
+let diff=1,view='op',best={};try{best=JSON.parse(localStorage.getItem('scribeAlignBest3')||'{}')}catch(e){}
+
+function gen(){
+  const [a,b,pa,pb]=DIFF[diff],d2r=Math.PI/180;
+  G={err:MIRS.map(()=>({h:sgn()*rnd(a,b)*d2r,v:sgn()*rnd(a,b)*d2r,x:sgn()*rnd(pa,pb),y:sgn()*rnd(pa,pb),z:sgn()*rnd(pa,pb)}))};
+  G.ans={k:G.err.map(e=>({h:-e.h/MR,v:-e.v/MR})),p:G.err.map(e=>({x:-e.x,y:-e.y,z:-e.z}))};
+  const keep=S;S={k:G.ans.k,p:G.ans.p};{const r0=trace();G.TN=r0.T;G.ref={};for(const k in r0.out)G.ref[k]=r0.out[k].g}S=keep;
+  reset();
+}
+function reset(){const o=S||{};S={k:MIRS.map(()=>({h:0,v:0})),p:MIRS.map(()=>({x:0,y:0,z:0})),sel:o.sel||0,step:o.step||.05,mstep:o.mstep||.1,K:o.K||10,look:o.look||'T2',hold:!!o.hold,hseg:!!o.hseg,segI:o.segI??1,wire:o.wire||.2,ht1:o.ht1||'+',ht2:o.ht2||'+',follow:o.follow!==false,moves:0,t0:performance.now(),tEnd:0,won:false,assist:false,showAns:!!o.showAns};$('win').style.display='none';syncInputs();update()}
+
+/* ---------- 광선 추적 ---------- */
+function trace(){
+  let p=[0,0,0],d=[1,0,0],w=W0,lost=false,shd=[],clips=[],geo=1,fac=1;const out={},path=[[0,0,0]];
+  const cp=()=>({sh:shd.map(z=>({...z})),cl:clips.map(z=>({...z})),g:geo});
+  const onPlane=(P,ax)=>{const t=dot(sub(P,p),ax)/dot(d,ax),h=add(p,d,t),rel=sub(h,P),rt=cross(ax,Z);return {h,u:dot(rel,rt),v:rel[2],rt}};
+  const clipAdd=c=>{clips.push(c);const g=transClips(w,clips),tr=geo>0?g/geo:0;geo=g;return tr};
+  for(const e of SEQ){
+    if(lost){out[e.id]={lost:true};continue}
+    if(e.k==='m'){
+      let n=e.n0,Pm=e.P;
+      if(!e.fixed){const i=MIRS.indexOf(e),er=G.err[i],k=S.k[i],q=S.p[i];n=rot(n,Z,er.h+k.h*MR);n=rot(n,nrm(cross(Z,e.n0)),er.v+k.v*MR);Pm=add(e.P,[er.x+q.x,er.y+q.y,er.z+q.z])}
+      const den=dot(d,n),t=dot(sub(Pm,p),n)/den;
+      if(t<=0){lost=true;out[e.id]={lost:true};continue}
+      let hin=null;if(!e.fixed){const Pi=add(Pm,e.din,-HD),ti=dot(sub(Pi,p),e.din)/dot(d,e.din),hi=sub(add(p,d,ti),Pi),rt=cross(e.din,Z);hin={u:dot(hi,rt),v:hi[2],w,...cp()};{const ty=holderOn(MIRS.indexOf(e),'in');if(ty)shd.push({cu:-hin.u,cv:-hin.v,wd:S.wire,t:ty})}}
+      const hit=add(p,d,t),rel=sub(hit,Pm),hm=nrm(cross(n,Z)),mu=-dot(rel,hm),mv=rel[2],c=Math.abs(den);
+      path.push(hit);
+      const rec={u:mu,v:mv,w,c,Pm,hit,dIn:d,hin,...cp()};
+      const tr=e.fixed?1:clipAdd({cu:-mu*c,cv:-mv,ru:e.CA*c,rv:e.CA});fac*=.995;rec.tr=tr;out[e.id]=rec;
+      if(geo<.02){lost=true;rec.miss=true;path.push(add(hit,d,80));continue}
+      p=hit;d=nrm(add(d,n,-2*den));rec.dOut=d;shd.forEach(z=>z.cu=-z.cu);clips.forEach(z=>z.cu=-z.cu);
+      if(!e.fixed){const dn=nrm(add(e.din,e.n0,-2*dot(e.din,e.n0))),Po=add(Pm,dn,HD),to=dot(sub(Po,p),dn)/dot(d,dn),ho=sub(add(p,d,to),Po),rt=cross(dn,Z);rec.hout={u:dot(ho,rt),v:ho[2],w,...cp()};{const ty=holderOn(MIRS.indexOf(e),'out');if(ty)shd.push({cu:-rec.hout.u,cv:-rec.hout.v,wd:S.wire,t:ty})}}
+    }else{
+      const q=onPlane(e.P,e.ax),R0=e.k==='x'?e.Rin:e.R;path.push(q.h);
+      const rec={u:q.u,v:q.v,w,tr:1,...cp()};out[e.id]=rec;
+      if(e.k==='t'){if(Math.hypot(q.u,q.v)>40){lost=true;path.push(add(q.h,d,30))}continue}
+      rec.tr=clipAdd({cu:-q.u,cv:-q.v,ru:R0,rv:R0});
+      if(geo<.02){lost=true;path.push(add(q.h,d,30));continue}
+      if(e.k==='x'){const da=dot(d,e.ax),sh=dot(d,q.rt)/da,sv=d[2]/da;
+        p=add(add(add(e.P,e.ax,e.L),q.rt,MAG*q.u),Z,MAG*q.v);d=nrm(add(add(e.ax,q.rt,sh/MAG),Z,sv/MAG));w*=MAG;fac*=.98;
+        shd.forEach(z=>{z.cu*=MAG;z.cv*=MAG;z.wd*=MAG});clips.forEach(z=>{z.cu*=MAG;z.cv*=MAG;z.ru*=MAG;z.rv*=MAG});
+        clipAdd({cu:-MAG*q.u,cv:-MAG*q.v,ru:e.Rout,rv:e.Rout});path.push(p);rec.pi=path.length-1;if(geo<.02)lost=true}
+      else p=q.h;
+    }
+  }
+  const R={out,path,lost,T:geo*fac};
+  if(!lost){const tx=Math.atan2(d[0],-d[2]),ty=Math.atan2(d[1],-d[2]);R.E={x:F*tx,y:F*ty,e:F*Math.hypot(tx,ty),dia:1.83*LAM*F/(2*w)/1000};R.T=geo*fac*.96}
+  return R;
+}
+
+/* ---------- 조작 ---------- */
+$('msel').innerHTML=MIRS.map((m,i)=>`<button data-sel="${i}"><i></i>${m.id}</button>`).join('');
+const selMirror=i=>{S.sel=i;if(S.follow)S.look=NEXT[i];syncInputs();update()};
+document.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>selMirror(+b.dataset.sel));
+function knobSVG(){let t='';for(let i=0;i<36;i++)t+=`<rect x="-2" y="-52" width="4" height="8" rx="1" transform="rotate(${i*10})" fill="#2a2f36"/>`;
+  return `<defs><radialGradient id="kg" cx="35%" cy="30%"><stop offset="0" stop-color="#6b737d"/><stop offset=".55" stop-color="#2b3038"/><stop offset="1" stop-color="#14171b"/></radialGradient></defs><circle r="50" fill="url(#kg)" stroke="#0d0f12" stroke-width="2"/><g class="rotor">${t}<circle r="38" fill="#3a4049"/><rect x="-2.5" y="-36" width="5" height="22" rx="2" fill="#dbe94a"/></g><circle r="6" fill="#1a1d22"/>`}
+['v','h'].forEach(ax=>{const el=$('k'+ax);el.innerHTML=knobSVG();let dr=null;
+  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);const b=el.getBoundingClientRect();dr={cx:b.left+b.width/2,cy:b.top+b.height/2,a:Math.atan2(e.clientY-(b.top+b.height/2),e.clientX-(b.left+b.width/2)),m:false}});
+  el.addEventListener('pointermove',e=>{if(!dr)return;const a=Math.atan2(e.clientY-dr.cy,e.clientX-dr.cx);let da=a-dr.a;if(da>Math.PI)da-=2*Math.PI;if(da<-Math.PI)da+=2*Math.PI;dr.a=a;turn(ax,da/(2*Math.PI)*(S.step/.25),!dr.m);dr.m=true});
+  el.addEventListener('pointerup',()=>dr=null);el.addEventListener('pointercancel',()=>dr=null);
+  el.addEventListener('wheel',e=>{e.preventDefault();turn(ax,(e.deltaY<0?1:-1)*S.step,true)},{passive:false})});
+function turn(ax,d,count){S.k[S.sel][ax]+=d;if(count)S.moves++;update()}
+function moveStage(a,v,count){S.p[S.sel][a]=Math.max(-10,Math.min(10,+v.toFixed(4)));if(count)S.moves++;syncInputs();update()}
+document.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>turn(b.dataset.n,+b.dataset.d*S.step,true));
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>moveStage(b.dataset.a,S.p[S.sel][b.dataset.a]+(+b.dataset.d)*S.mstep,true));
+[['sX','x'],['sY','y'],['sZ','z']].forEach(([id,a])=>{const el=$(id);el.addEventListener('input',()=>moveStage(a,+el.value,false));el.addEventListener('change',()=>{S.moves++;update()})});
+function syncInputs(){const q=S.p[S.sel];$('sX').value=q.x;$('sY').value=q.y;$('sZ').value=q.z}
+const group=(sel,key,fn)=>document.querySelectorAll(sel).forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll(sel).forEach(x=>x.classList.remove('on'));b.classList.add('on');fn(b.dataset[key])}));
+group('[data-s]','s',v=>S.step=+v);group('[data-m]','m',v=>S.mstep=+v);group('[data-k]','k',v=>{S.K=+v;draw()});group('#diff button','d',v=>{diff=+v;gen()});
+group('#vtabs button','v',v=>{view=v;$('main').className=v;try{localStorage.setItem('scribeView',v)}catch(e){}draw()});
+$('follow').onchange=e=>{S.follow=e.target.checked};
+const toggleHold=()=>{S.hold=!S.hold;if(S.hold)S.hseg=false;update()};const toggleSeg=()=>{S.hseg=!S.hseg;if(S.hseg)S.hold=false;update()};$('bSeg').onclick=toggleSeg;group('#segSel button','g',v=>{S.segI=+v;if(!S.hseg)S.hseg=true,S.hold=false;update()});
+group('#ht1 button','h',v=>{S.ht1=v;update()});group('#ht2 button','h',v=>{S.ht2=v;update()});group('#wire button','w',v=>{S.wire=+v;update()});$('bHold').onclick=toggleHold;
+$('bReset').onclick=reset;$('bNew').onclick=gen;$('wNew').onclick=gen;$('wClose').onclick=()=>$('win').style.display='none';
+$('bAns').onclick=()=>{S.showAns=!S.showAns;update()};
+$('bSolve').onclick=()=>{S.k=G.ans.k.map(k=>({...k}));S.p=G.ans.p.map(q=>({...q}));S.assist=true;syncInputs();update()};
+addEventListener('keydown',e=>{if(document.getElementById('help').classList.contains('show'))return;if(e.target.tagName==='INPUT'&&e.key.startsWith('Arrow'))return;const k=e.key.toLowerCase(),m={w:['v',1],s:['v',-1],d:['h',1],a:['h',-1]},q=S.p[S.sel];
+  if(m[k]){turn(m[k][0],m[k][1]*S.step,true);e.preventDefault()}
+  else if('12345'.includes(k)&&k.length===1)selMirror(+k-1);
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){moveStage('x',q.x+(e.key==='ArrowRight'?1:-1)*S.mstep,true);e.preventDefault()}
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){moveStage('y',q.y+(e.key==='ArrowUp'?1:-1)*S.mstep,true);e.preventDefault()}
+  else if(k==='h')toggleHold();
+  else if(k==='j')toggleSeg();
+  else if(k==='q'||k==='e')moveStage('z',q.z+(k==='e'?1:-1)*S.mstep,true)});
+
+$('ttabs').innerHTML=[...TGT,'E'].map(id=>`<button data-t="${id}"><i></i>${NAME[id]}</button>`).join('');
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{S.look=b.dataset.t;update()});
+const CARDS=[...MIRS.map(m=>m.id),...TGT];
+$('cards').innerHTML=CARDS.map(id=>`<div class="cd" id="cd${id}"><b>${id}</b> <span class="o">${id[0]==='M'?'센터 캡':NAME[id]}</span><div class="cv"><canvas id="cc${id}"></canvas></div><div class="o num" id="co${id}"></div></div>`).join('');
+CARDS.forEach(id=>$('cd'+id).onclick=()=>{if(id[0]==='M')selMirror(MIRS.findIndex(m=>m.id===id));else{S.look=id}$('vtabs').children[0].click();update()});
+
+/* ---------- 갱신 ---------- */
+let R;const f=(v,d=2)=>(v>=0?'+':'')+v.toFixed(d);
+const okId=id=>{const o=R.out[id];return !!o&&!o.lost&&!o.miss&&Math.hypot(o.u,o.v)<TOL_I&&!(o.g<.95*(G.ref[id]||1))};
+function checks(){return [...MIRS.map(m=>[m.id,m.id+' 미러 센터',okId(m.id)]),...TGT.map(id=>[id,NAME[id],okId(id)]),['E','작업면 타깃 중심',!!R.E&&R.E.e<TOL_E],['P','추가 클리핑 < 2%',!!R.E&&R.T/G.TN>.98]]}
+const SDIR=['X·Y를 같이 움직이면 경로 유지, 반대로 움직이면 반사빔이 평행 이동','X·Y를 같이 움직이면 경로 유지, 반대로 움직이면 반사빔이 평행 이동','X·Y를 같이 움직이면 경로 유지, 반대로 움직이면 반사빔이 평행 이동','X·Y를 같이 움직이면 경로 유지, 반대로 움직이면 반사빔이 평행 이동','X·Y를 같이 움직이면 경로 유지, 반대로 움직이면 반사빔이 평행 이동'];
+function update(){
+  R=trace();const m=S.k[S.sel],q=S.p[S.sel],mid=MIRS[S.sel].id;
+  $('cM').textContent=S.moves;
+  document.querySelectorAll('[data-sel]').forEach((b,i)=>{b.classList.toggle('on',i===S.sel);b.classList.toggle('ok',okId(MIRS[i].id))});
+  $('mTitle').textContent=`${mid} 미러 마운트`;$('sTitle').textContent=`${mid} 수동 스테이지`;
+  $('kvv').textContent=`${f(m.v,3)} 회전`;$('khv').textContent=`${f(m.h,3)} 회전`;
+  $('kv').querySelector('.rotor').setAttribute('transform',`rotate(${m.v*360})`);$('kh').querySelector('.rotor').setAttribute('transform',`rotate(${m.h*360})`);
+  $('vX').textContent=f(q.x,2);$('vY').textContent=f(q.y,2);$('vZ').textContent=f(q.z,2);
+  $('sNote').textContent=`Z: 빔 경로는 그대로, 미러 위 위치만 상하로 이동. ${SDIR[S.sel]}.`;
+  $('follow').checked=S.follow;
+  $('bHold').classList.toggle('on',S.hold);$('bHold').setAttribute('aria-pressed',S.hold);$('bHold').firstChild.textContent=S.hold?`− ${mid} 십자 타깃 홀더 해제 `:`＋ ${mid}에 십자 타깃 홀더 2개 장착 (입사부·출사부) `;
+  {const a=MIRS[S.segI].id,b=MIRS[S.segI+1].id;$('bSeg').classList.toggle('on',S.hseg);$('bSeg').setAttribute('aria-pressed',S.hseg);$('bSeg').firstChild.textContent=S.hseg?`− 2점 정렬 해제 (${a} 출사부 · ${b} 입사부) `:`＋ 2점 정렬 홀더 장착 (${a} 출사부 · ${b} 입사부) `;
+   document.querySelectorAll('#segSel button').forEach(x=>x.classList.toggle('on',+x.dataset.g===S.segI));
+   $('ht1L').textContent=S.hseg?`타깃1 (${a} 출사부)`:'타깃1 (입사부)';$('ht2L').textContent=S.hseg?`타깃2 (${b} 입사부)`:'타깃2 (출사부)'}
+  const HV=holderViews();$('hg').classList.toggle('show',!!HV);$('hg').classList.toggle('three',!!S.hseg);
+  if(S.hseg){const dn=NEXT[S.segI+1],o=R.out[dn],f2=S.segI>=1?MAG:1,mb=MIRS[S.segI+2]?MIRS[S.segI+2].id:'Scanner';
+    $('hDnT').textContent=`하류 확인 · ${dn==='D'?'Scanner 입사구':mb+' 입사부'} (${NAME[dn]})`;
+    if(!o||o.lost)$('hDnO').textContent='빔 없음';else{const shOk=(o.sh||[]).length&&o.sh.every(z=>Math.hypot(z.cu,z.cv)<TOL_I*f2),pOk=okId(dn);$('hDnO').textContent=`그림자 ${shOk?'중심 OK':'어긋남'} · 빔 위치 ${pOk?'OK':'어긋남'}`}}$('hSay').style.display=HV?'':'none';
+  if(HV){const ht=h=>!h?'빔 없음':Math.hypot(h.u,h.v)>12.7?'홀더 밖':Math.hypot(h.u,h.v)<TOL_I?'중심 OK':'중심에서 벗어남',nm=v=>v.typ==='x'?'대각 ×':'십자 +';
+    $('hInT').textContent=`타깃1 · ${HV[0].m} ${HV[0].port} (${nm(HV[0])})`;$('hOutT').textContent=`타깃2 · ${HV[1].m} ${HV[1].port} (${nm(HV[1])})`;$('hInO').textContent=ht(HV[0].rec);$('hOutO').textContent=ht(HV[1].rec);
+    $('hSay').innerHTML=S.hseg?`<b>2점 정렬</b> · ${HV[0].m} 출사부(타깃1)와 ${HV[1].m} 입사부(타깃2)가 약 ${Math.round(Math.hypot(...[0,1].map(j=>MIRS[S.segI+1].P[j]-MIRS[S.segI].P[j]))+(S.segI===2?0:0)-2*HD)} mm 떨어진 두 점으로 빔 구간을 정합니다.${S.segI===2?' 두 점 사이에 BET(빔 확대 ×3)가 있어 타깃2에서는 빔과 그림자가 3배 크게 보이고, 확대기 광축에 맞추는 정렬이 됩니다.':''} <b>가까운 타깃1</b>은 빔 위치에 민감하니 ${HV[0].m} 스테이지(또는 앞 미러 노브)로, <b>먼 타깃2</b>는 각도에 민감하니 ${HV[0].m} 노브로 맞추고 번갈아 반복하세요. 두 홀더 화면 대신 위 <b>하류 확인</b> 카드 하나만 보여 줍니다. 타깃1·타깃2 와이어 그림자가 이 카드의 빔 자국 안에 함께 보이며, 둘 다 빔 중심에 겹치면 구간 정렬이 끝난 것입니다(빔 자국 전체 위치는 다음 미러 노브 몫).`
+      :`홀더는 미러 마운트 몸체(스테이지와 함께 이동)에 끼워져 마운트의 기구 축을 표시합니다. 노브는 마운트 안의 미러만 기울이므로 <b>출사부</b> 빔만 움직이고, 스테이지는 마운트 전체를 옮기므로 <b>입사부·출사부</b> 모두 움직입니다. 와이어가 빔을 가려 하류 빔 자국에 그림자가 생깁니다.`}
+  const C=checks();
+  $('lamps').innerHTML=C.map(c=>`<div class="lamp ${c[2]?'ok':''}"><i></i>${c[1]}</div>`).join('');
+  document.querySelectorAll('[data-t]').forEach(b=>{const id=b.dataset.t;b.classList.toggle('on',id===S.look);b.classList.toggle('ok',id==='E'?!!R.E&&R.E.e<TOL_E:okId(id))});
+  const o=R.out,mm=id=>!o[id]||o[id].lost?'빔 없음':o[id].miss?'미러 벗어남':`${f(o[id].u)} / ${f(o[id].v)}`;
+  $('rd').innerHTML=[...MIRS.map(mi=>[`${mi.id} 미러 센터 (좌우/상하 mm)`,mm(mi.id)]),...TGT.map(id=>[`${NAME[id]} (mm)`,mm(id)]),
+    ['작업면 타깃 기준 빔',R.E?`${f(R.E.x*1e3,1)} / ${f(R.E.y*1e3,1)} µm`:'빔 없음'],
+    ['작업면 파워',R.E?`${(P0*R.T).toFixed(2)} W (${(R.T*100).toFixed(1)} %)`:'0 W']].map(r=>`<tr><td>${r[0]}</td><td class="r num">${r[1]}</td></tr>`).join('');
+  CARDS.forEach(id=>{$('co'+id).textContent=mm(id);$('cd'+id).classList.toggle('ok',okId(id))});
+  const lk=S.look,lo=o[lk];
+  $('opSay').innerHTML=lk==='E'?(R.E?`<b>작업면 고정 타깃</b> · 카메라 십자가 타깃 중심입니다. 빔이 벗어나 있으면 M5 노브와 스테이지를 미세 조정하세요.`:`<b>작업면</b>에 빔이 오지 않습니다. 상류부터 맞추세요.`)
+    :`<b>${NAME[lk]} (Ø20, 테이블 고정)</b> · 지금 <b>${mid}</b>를 조정 중입니다.`+(!lo||lo.lost?' 이 타깃까지 빔이 오지 않습니다. 상류 미러부터 맞추세요.':Math.hypot(lo.u,lo.v)>15?' 빔이 카드 밖에 있습니다.':'');
+  $('ans').classList.toggle('show',S.showAns);$('bAns').textContent=S.showAns?'정답 숨기기':'정답 보기';
+  if(S.showAns){const r=[];MIRS.forEach((mi,i)=>{['v','h'].forEach(a=>r.push([`${mi.id} ${a==='v'?'상하 노브':'좌우 노브'}`,S.k[i][a],G.ans.k[i][a],' 회전']));['x','y','z'].forEach(a=>r.push([`${mi.id} 스테이지 ${a.toUpperCase()}`,S.p[i][a],G.ans.p[i][a],' mm']))});
+    $('ansT').innerHTML=r.map(x=>{const d=x[2]-x[1];return `<tr><td>${x[0]}</td><td class="r num">${f(x[1],3)}</td><td class="r num">${f(x[2],3)}</td><td class="r num ${Math.abs(d)<.005?'hi':''}">${f(d,3)}${x[3]}</td></tr>`}).join('')}
+  if(C.every(c=>c[2])&&!S.won)win();
+  draw();
+}
+function win(){S.won=true;S.tEnd=performance.now();const t=(S.tEnd-S.t0)/1000,key='d'+diff;
+  const st=S.moves<=150?3:S.moves<=300?2:1;
+  if(!S.assist&&(!best[key]||t<best[key].t))best[key]={t,m:S.moves};try{localStorage.setItem('scribeAlignBest3',JSON.stringify(best))}catch(e){}
+  $('wStars').style.fontSize=S.assist?'20px':'';$('wStars').textContent=S.assist?'정답으로 이동한 결과 (기록 제외)':'★'.repeat(st)+'☆'.repeat(3-st);
+  $('wTxt').textContent=`${t.toFixed(1)}초 · 조작 ${S.moves}회 · 작업면 오차 ${(R.E.e*1e3).toFixed(1)} µm · 스폿 Ø${(R.E.dia*1e3).toFixed(1)} µm · ${(P0*R.T).toFixed(2)} W`+(best[key]?` · 최고기록 ${best[key].t.toFixed(1)}초`:'');
+  setTimeout(()=>$('win').style.display='grid',300)}
+setInterval(()=>{if(S)$('cT').textContent=(((S.won?S.tEnd:performance.now())-S.t0)/1000).toFixed(1)},100);
+
+/* ---------- 그리기 ---------- */
+function fit(c){const b=c.getBoundingClientRect(),dpr=devicePixelRatio||1;if(!b.width)return [null];if(c.width!==Math.round(b.width*dpr)||c.height!==Math.round(b.height*dpr)){c.width=Math.round(b.width*dpr);c.height=Math.round(b.height*dpr)}const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);return [x,b.width,b.height]}
+const nice=v=>{const p=10**Math.floor(Math.log10(v)),m=v/p;return (m<1.5?1:m<3.5?2:m<7.5?5:10)*p};
+function draw(){if(!R)return;drawLay();if(view==='op'){{const HV=holderViews();if(HV){drawHolder($('hIn'),HV[0].rec,HV[0].tag,HV[0].typ);drawHolder($('hOut'),HV[1].rec,HV[1].tag,HV[1].typ);if(S.hseg)drawTarget($('hDnC'),NEXT[S.segI+1],false)}}if(S.look==='E')drawWork($('opT'),false);else drawTarget($('opT'),S.look,true);drawMount()}else{drawWork($('work'),true);CARDS.forEach(id=>id[0]==='M'?drawCap($('cc'+id),id,false):drawTarget($('cc'+id),id,false))}}
+
+function glow(x,s,rx,ry,big){
+  // 진한 바이올렛 스폿 + 흰 코어 + 선명한 1/e² 테두리
+  let g=x.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'rgba(20,120,255,.5)');g.addColorStop(1,'rgba(20,120,255,0)');
+  x.save();x.translate(...s);x.scale(rx*1.8,ry*1.8);x.fillStyle=g;x.beginPath();x.arc(0,0,1,0,7);x.fill();x.restore();
+  g=x.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,'#ffffff');g.addColorStop(.22,'#d4ecff');g.addColorStop(.5,'#2f8cff');g.addColorStop(.85,'#0a4fd6');g.addColorStop(1,'rgba(0,45,170,.9)');
+  x.save();x.translate(...s);x.scale(rx,ry);x.fillStyle=g;x.beginPath();x.arc(0,0,1,0,7);x.fill();x.restore();
+  x.save();x.translate(...s);x.scale(rx,ry);x.lineWidth=(big?2.2:1.4)/Math.min(rx,ry);x.strokeStyle='#00236e';x.beginPath();x.arc(0,0,1,0,7);x.stroke();x.restore();
+  if(big){let sd=7;const r=()=>(sd=(sd*16807)%2147483647)/2147483647;x.fillStyle='rgba(255,255,255,.6)';for(let i=0;i<70;i++){const a=r()*6.283,rr=Math.sqrt(r())*.85;x.fillRect(s[0]+Math.cos(a)*rr*rx,s[1]+Math.sin(a)*rr*ry,1.3,1.3)}}
+}
+/* 십자 타깃 홀더: Ø25.4 원판, 십자 + 동심원, 빨간 중심점 */
+function drawHolder(c,h,tag,typ){
+  const [x,W,H]=fit(c);if(!x)return;const cx=W/2,cy=H/2,sc=Math.min(W,H)/2/15.5,Rh=12.7;
+  x.fillStyle='#14171b';x.fillRect(0,0,W,H);
+  x.fillStyle='#2b3038';x.beginPath();x.arc(cx,cy,15*sc,0,7);x.fill();x.fillStyle='#454d57';x.beginPath();x.arc(cx,cy,13.6*sc,0,7);x.fill();
+  x.fillStyle='#d4e548';x.beginPath();x.arc(cx,cy,Rh*sc,0,7);x.fill();
+  x.strokeStyle='rgba(17,17,17,.55)';[[10,1.6],[5,1],[2.5,1]].forEach(([r,lw])=>{x.lineWidth=lw;x.beginPath();x.arc(cx,cy,r*sc,0,7);x.stroke()});
+  x.fillStyle='#e7eaee';x.font=`700 ${Math.max(11,1.1*sc)}px ${FONT}`;x.fillText(tag,6,Math.max(14,1.3*sc));
+  if(h){const s=[cx+h.u*sc,cy-h.v*sc];x.save();x.beginPath();x.arc(cx,cy,Rh*sc,0,7);x.clip();clipBeam(x,s,sc,1,h.cl);glow(x,s,h.w*sc,h.w*sc,true);shadows(x,s,h.w*sc,h.w*sc,sc,1,h.sh);x.restore()}
+  // 와이어 0.5 mm (십자 또는 대각)
+  x.save();x.beginPath();x.arc(cx,cy,Rh*sc,0,7);x.clip();x.strokeStyle='#15181c';x.lineWidth=Math.max(1,S.wire*sc);x.lineCap='butt';x.beginPath();
+  if(typ==='x'){const a=Rh*sc;x.moveTo(cx-a,cy-a);x.lineTo(cx+a,cy+a);x.moveTo(cx-a,cy+a);x.lineTo(cx+a,cy-a)}else{x.moveTo(cx-Rh*sc,cy);x.lineTo(cx+Rh*sc,cy);x.moveTo(cx,cy-Rh*sc);x.lineTo(cx,cy+Rh*sc)}
+  x.stroke();x.restore();
+  if(h&&Math.hypot(h.u,h.v)<TOL_I)okRing(x,()=>{x.beginPath();x.arc(cx,cy,Rh*sc,0,7)},true);
+  centerDot(x,cx,cy,.25*sc);
+}
+function rings(x,cx,cy,sc,big){x.strokeStyle='#111';[[10,big?4:2.2],[5,big?1.6:1],[2.5,big?1.6:1],[1,big?1.2:.8]].forEach(([r,lw])=>{x.lineWidth=lw;x.beginPath();x.arc(cx,cy,r*sc,0,7);x.stroke()});
+  x.lineWidth=big?1.6:1;x.beginPath();x.moveTo(cx-13*sc,cy);x.lineTo(cx+13*sc,cy);x.moveTo(cx,cy-13*sc);x.lineTo(cx,cy+13*sc);x.stroke();
+  if(big){x.lineWidth=1.2;for(let m=-12;m<=12;m++){if(!m)continue;const t=(m%5?.45:1)*sc;x.beginPath();x.moveTo(cx+m*sc,cy-t);x.lineTo(cx+m*sc,cy+t);x.moveTo(cx-t,cy+m*sc);x.lineTo(cx+t,cy+m*sc);x.stroke()}}}
+/* 홀더 와이어(폭 0.5 mm) 그림자: 빔 단면 안에서만 어둡게 */
+function shadows(x,s,rx,ry,sc,xs,sh){if(!sh||!sh.length)return;x.save();x.beginPath();x.ellipse(s[0],s[1],rx*1.05,ry*1.05,0,0,7);x.clip();x.strokeStyle="rgba(0,6,30,.7)";x.lineCap='butt';
+  for(const z of sh){const c=[s[0]+z.cu*sc*xs,s[1]-z.cv*sc],L=rx*4+ry*4;x.lineWidth=Math.max(1,z.wd*sc);x.globalCompositeOperation='source-over';x.beginPath();
+    if(z.t==='x'){const a=L*Math.SQRT1_2;x.moveTo(c[0]-a*xs,c[1]-a);x.lineTo(c[0]+a*xs,c[1]+a);x.moveTo(c[0]-a*xs,c[1]+a);x.lineTo(c[0]+a*xs,c[1]-a)}
+    else{x.moveTo(c[0]-L,c[1]);x.lineTo(c[0]+L,c[1]);x.moveTo(c[0],c[1]-L);x.lineTo(c[0],c[1]+L)}x.stroke()}x.restore()}
+/* 정상범위 진입 시 초록 테두리 */
+const OKC='#22e06b';
+function okRing(x,path,big){x.save();x.shadowColor=OKC;x.shadowBlur=big?18:8;x.strokeStyle=OKC;x.lineWidth=big?7:3.5;path();x.stroke();x.restore()}
+/* 상류 조리개·미러 가장자리에 잘린 빔: 각 조리개 타원을 겹쳐 클립 */
+function clipBeam(x,s,sc,xs,cl){if(!cl)return;for(const c of cl){x.beginPath();x.ellipse(s[0]+c.cu*sc*xs,s[1]-c.cv*sc,Math.max(.1,c.ru*sc*Math.abs(xs)),Math.max(.1,c.rv*sc),0,0,7);x.clip()}}
+function centerDot(x,cx,cy,r){r=Math.max(r,1.2);x.fillStyle='#fff';x.beginPath();x.arc(cx,cy,r+1,0,7);x.fill();x.fillStyle='#ff1f1f';x.beginPath();x.arc(cx,cy,r,0,7);x.fill()}
+function drawTarget(c,id,big){
+  const [x,W,H]=fit(c);if(!x)return;const o=R.out[id],cx=W/2,cy=H/2;
+  const half=big?18:Math.max(13,o&&!o.lost?Math.hypot(o.u,o.v)+o.w*1.4:0),sc=Math.min(W,H)/2/half;
+  if(big){const g=x.createRadialGradient(cx,cy*.6,0,cx,cy,W*.8);g.addColorStop(0,'#2a3038');g.addColorStop(1,'#0c0e11');x.fillStyle=g}else x.fillStyle='#14171b';x.fillRect(0,0,W,H);
+  if(big){x.fillStyle='#1b1f24';x.fillRect(cx-6*sc,cy+21*sc,12*sc,H);x.fillStyle='rgba(0,0,0,.45)';x.fillRect(cx-21*sc+5,cy-21*sc+7,42*sc,42*sc)}
+  const cw=15;x.fillStyle='#d4e548';x.beginPath();x.roundRect(cx-cw*sc,cy-cw*sc,2*cw*sc,2*cw*sc,2*sc);x.fill();
+  rings(x,cx,cy,sc,big);
+  if(big){x.fillStyle='#111';x.font=`700 ${Math.max(13,1.7*sc)}px ${FONT}`;x.fillText(NAME[id],cx-cw*sc+1.2*sc,cy-cw*sc+2.6*sc);x.font=`700 ${Math.max(12,1.4*sc)}px Rajdhani,sans-serif`;x.textAlign='right';x.fillText('Ø20',cx+cw*sc-1.2*sc,cy-cw*sc+2.6*sc);x.textAlign='left';
+    x.font=`700 ${Math.max(11,1.2*sc)}px Rajdhani,sans-serif`;[[2,'Ø2'],[5,'Ø5'],[10,'Ø10'],[20,'Ø20']].forEach(([dd,l])=>{const px=cx+dd/2*sc*.7+3,py=cy-dd/2*sc*.7-3;x.fillStyle='rgba(212,229,72,.9)';x.fillRect(px-1,py-1.1*sc,x.measureText(l).width+2,1.3*sc);x.fillStyle='#111';x.fillText(l,px,py)})}
+  else{x.setLineDash([2,2]);x.strokeStyle='#1f9d55';x.beginPath();x.arc(cx,cy,Math.max(TOL_I*sc,2),0,7);x.stroke();x.setLineDash([])}
+  if(o&&!o.lost){const s=[cx+o.u*sc,cy-o.v*sc];x.save();x.beginPath();x.roundRect(cx-cw*sc,cy-cw*sc,2*cw*sc,2*cw*sc,2*sc);x.clip();clipBeam(x,s,sc,1,o.cl);glow(x,s,o.w*sc,o.w*sc,big);shadows(x,s,o.w*sc,o.w*sc,sc,1,o.sh);x.restore()}
+  if(okId(id))okRing(x,()=>{x.beginPath();x.roundRect(cx-cw*sc,cy-cw*sc,2*cw*sc,2*cw*sc,2*sc)},big);
+  centerDot(x,cx,cy,.25*sc);
+}
+/* 미러 센터 캡: 미러면 Ø25.4 위 십자 캡, 45° 입사라 빔 자국이 좌우로 늘어남 */
+function capFace(x,cx,cy,sc,o,big,ok){
+  x.fillStyle='#5d6874';x.beginPath();x.arc(cx,cy,12.7*sc,0,7);x.fill();
+  x.fillStyle='#d4e548';x.beginPath();x.arc(cx,cy,12*sc,0,7);x.fill();
+  x.strokeStyle='#111';[[10.15,big?3:1.6],[5,big?1.5:.9],[2.5,big?1.2:.8]].forEach(([r,lw])=>{x.lineWidth=lw;x.beginPath();x.arc(cx,cy,r*sc,0,7);x.stroke()});
+  x.lineWidth=big?1.5:.9;x.beginPath();x.moveTo(cx-12*sc,cy);x.lineTo(cx+12*sc,cy);x.moveTo(cx,cy-12*sc);x.lineTo(cx,cy+12*sc);x.stroke();
+  if(!big){x.setLineDash([2,2]);x.strokeStyle='#1f9d55';x.beginPath();x.arc(cx,cy,Math.max(TOL_I*sc,2),0,7);x.stroke();x.setLineDash([])}
+  if(o&&!o.lost||o&&o.miss){const s=[cx+o.u*sc,cy-o.v*sc];x.save();x.beginPath();x.arc(cx,cy,12*sc,0,7);x.clip();clipBeam(x,s,sc,1/(o.c||.707),o.cl);glow(x,s,o.w*sc/(o.c||.707),o.w*sc,big);shadows(x,s,o.w*sc/(o.c||.707),o.w*sc,sc,1/(o.c||.707),o.sh);x.restore()}
+  if(ok)okRing(x,()=>{x.beginPath();x.arc(cx,cy,12.7*sc,0,7)},big);
+  centerDot(x,cx,cy,.25*sc);
+}
+function drawCap(c,id){const [x,W,H]=fit(c);if(!x)return;x.fillStyle='#14171b';x.fillRect(0,0,W,H);const o=R.out[id];const half=Math.max(14,o&&!o.lost?Math.hypot(o.u,o.v)+o.w*1.6:0);capFace(x,W/2,H/2,W/2/half,o,false,okId(id))}
+
+/* 작업자 시점: ① 미러면 센터 캡 확대  ② 위에서 본 마운트·스테이지 */
+function arrow(x,x0,y0,x1,y1,c,w,both){x.strokeStyle=c;x.fillStyle=c;x.lineWidth=w;x.beginPath();x.moveTo(x0,y0);x.lineTo(x1,y1);x.stroke();
+  const hd=(ax,ay,bx,by)=>{const a=Math.atan2(by-ay,bx-ax),L=7+w*2;x.beginPath();x.moveTo(bx,by);x.lineTo(bx-L*Math.cos(a-.45),by-L*Math.sin(a-.45));x.lineTo(bx-L*Math.cos(a+.45),by-L*Math.sin(a+.45));x.fill()};
+  hd(x0,y0,x1,y1);if(both)hd(x1,y1,x0,y0)}
+function drawMount(){
+  const [x,W,H]=fit($('opM'));if(!x)return;const i=S.sel,mi=MIRS[i],mid=mi.id,o=R.out[mid],q=S.p[i],er=G.err[i];
+  x.fillStyle='#14171b';x.fillRect(0,0,W,H);
+  const fs=Math.max(12,Math.min(15,W/30)),C=(t,px,py,al='left')=>{x.textAlign=al;x.fillText(t,px,py);x.textAlign='left'};
+  // ---------- ① 센터 캡 ----------
+  x.fillStyle='#e7eaee';x.font=`700 ${fs}px ${FONT}`;C(`① ${mid} 미러면 센터 캡 (정면 확대)`,10,fs+6);
+  const rad=Math.min(W*.26,H*.14),sc=rad/12.7,cx=W/2,cy=fs+6+fs*1.7+rad*1.18;
+  x.fillStyle='#3a4049';x.beginPath();x.arc(cx,cy,rad*1.18,0,7);x.fill();
+  capFace(x,cx,cy,sc,o,true,okId(mid));
+  x.fillStyle='#c9d0d8';x.font=`700 ${fs*.9}px ${FONT}`;
+  C('위',cx,cy-rad*1.18-5,'center');C('아래',cx,cy+rad*1.18+fs,'center');C('왼쪽',cx-rad*1.18-6,cy+4,'right');C('오른쪽',cx+rad*1.18+6,cy+4);
+  let msg;
+  if(!o||o.lost&&!o.miss){msg='이 미러까지 빔이 오지 않습니다 → 앞 미러부터';x.fillStyle='#ff6a3d'}
+  else{const dd=Math.hypot(o.u,o.v);
+    if(dd<TOL_I){msg='센터 OK';x.fillStyle='#3ccf7a'}
+    else{msg=(o.miss?'빔이 미러 밖! ':'')+'빔 자국을 빨간 점(센터)에 맞추세요';x.fillStyle='#ffb08f'}}
+  x.font=`600 ${fs*.9}px ${FONT}`;const my1=cy+rad*1.18+fs*2.3;C(msg,cx,my1,'center');
+  // ---------- ② 위에서 본 마운트·스테이지 (미러는 스테이지 중심에 본딩, 빔은 실제 경로) ----------
+  const y0=my1+fs*.9;x.strokeStyle='#323942';x.lineWidth=1;x.beginPath();x.moveTo(8,y0);x.lineTo(W-8,y0);x.stroke();
+  x.fillStyle='#e7eaee';x.font=`700 ${fs}px ${FONT}`;C(`② 위에서 본 ${mid} 스테이지 (미러 본딩) + 실제 빔`,10,y0+fs+6);
+  x.font=`600 ${fs*.8}px ${FONT}`;x.fillStyle='#3ccf7a';C('초록 ⟷ X·Y 같은 방향: 미러면 따라 이동, 빔 경로 그대로',10,y0+fs*2.5+6);
+  x.fillStyle='#ffb08f';C('주황 ⟷ X·Y 반대 방향: 반사 빔이 평행 이동',10,y0+fs*3.6+6);
+  const yd=y0+fs*4.3+6,yb=H-fs*2.4,S2=Math.min(W*.2,(yb-yd)/3.5),bx=W*.55,by=(yd+yb)/2,k=S2*2.3/50,L=Math.min(S2*1.75,by-yd-fs*1.2),KA=10;
+  x.fillStyle='#2a2f36';x.fillRect(bx-S2*1.15,by-S2*1.15,S2*2.3,S2*2.3);x.strokeStyle='#4a525d';x.strokeRect(bx-S2*1.15,by-S2*1.15,S2*2.3,S2*2.3);
+  x.fillStyle='#98a2ad';x.font=`${fs*.72}px ${FONT}`;C('스테이지 50 mm',bx+S2*1.12,by+S2*1.12-4,'right');
+  const t=[-mi.n0[1],mi.n0[0]],tp=[Math.SQRT1_2,Math.SQRT1_2],np=[mi.n0[0],mi.n0[1]],A=S2*.95;
+  x.setLineDash([4,3]);arrow(x,bx-tp[0]*A,by+tp[1]*A,bx+tp[0]*A,by-tp[1]*A,'rgba(60,207,122,.8)',1.5,true);arrow(x,bx-np[0]*A*.7,by+np[1]*A*.7,bx+np[0]*A*.7,by-np[1]*A*.7,'rgba(255,176,143,.8)',1.5,true);x.setLineDash([]);
+  // 미러 (Ø25.4, 스테이지 중심 본딩)
+  x.strokeStyle='#dfe5eb';x.lineWidth=6;x.lineCap='butt';x.beginPath();x.moveTo(bx-t[0]*12.7*k*1.41,by+t[1]*12.7*k*1.41);x.lineTo(bx+t[0]*12.7*k*1.41,by-t[1]*12.7*k*1.41);x.stroke();
+  // 실제 빔: 위치는 실척, 각도 편차는 ×10
+  if(o&&o.hit){const rel=sub(o.hit,o.Pm),hp=[bx+rel[0]*k,by-rel[1]*k],dn=mi.din,dO=nrm(add(dn,mi.n0,-2*dot(dn,mi.n0)));
+    const ex=(dA,dN)=>nrm([dN[0]+(dA[0]-dN[0])*KA,dN[1]+(dA[1]-dN[1])*KA,0]);
+    const band=(p0,p1,w)=>{x.lineCap='butt';x.strokeStyle='rgba(30,130,255,.45)';x.lineWidth=Math.max(5,2*w*k);x.beginPath();x.moveTo(...p0);x.lineTo(...p1);x.stroke();x.strokeStyle='#2f8cff';x.lineWidth=2.5;x.stroke();x.strokeStyle='#e6f3ff';x.lineWidth=1;x.stroke()};
+    const di=ex(o.dIn,dn);band([hp[0]-di[0]*L,hp[1]+di[1]*L],hp,o.w);
+    x.fillStyle='#8cc4ff';x.font=`600 ${fs*.8}px ${FONT}`;C('입사 빔',hp[0]-di[0]*L+(di[1]?8:0),hp[1]+di[1]*L+(di[0]?-10:4),di[1]?'left':'center');
+    if(o.dOut){const dd=ex(o.dOut,dO),e=[hp[0]+dd[0]*L,hp[1]-dd[1]*L];band(hp,e,o.w);arrow(x,e[0]-dd[0]*2,e[1]+dd[1]*2,e[0]+dd[0]*6,e[1]-dd[1]*6,'#2f8cff',3);
+      x.fillStyle='#8cc4ff';C('반사 빔',e[0]+(dd[1]?8:0),e[1]+(dd[0]?-10:4),dd[1]?'left':'center')}
+    else{x.fillStyle='#ff6a3d';x.font=`600 ${fs*.85}px ${FONT}`;C('빔이 미러를 벗어남',hp[0],hp[1]-12,'center')}}
+  else{x.fillStyle='#98a2ad';x.font=`600 ${fs*.85}px ${FONT}`;C('이 미러까지 빔이 오지 않음',bx,by-S2*1.3,'center')}
+  if(holderOn(i,'in')||holderOn(i,'out')){const dn=mi.din,dO2=nrm(add(dn,mi.n0,-2*dot(dn,mi.n0))),hb=(d,sg,l)=>{const px=bx+sg*d[0]*HD*k,py=by-sg*d[1]*HD*k,pr=[-d[1],d[0]];x.strokeStyle='#dbe94a';x.lineWidth=5;x.lineCap='butt';x.beginPath();x.moveTo(px-pr[0]*12.7*k,py+pr[1]*12.7*k);x.lineTo(px+pr[0]*12.7*k,py-pr[1]*12.7*k);x.stroke();centerDot(x,px,py,2.5);x.fillStyle='#dbe94a';x.font=`700 ${fs*.75}px Rajdhani,sans-serif`;C(l,px+pr[0]*12.7*k+4,py-pr[1]*12.7*k-4)};
+    if(holderOn(i,'in'))hb(dn,-1,'IN');if(holderOn(i,'out'))hb(dO2,1,'OUT')}
+  centerDot(x,bx,by,Math.max(.25*k,2));
+  const ax0=16,ay0=by+S2*.9,AL=Math.max(26,S2*.5);arrow(x,ax0,ay0,ax0+AL,ay0,'#e7eaee',2);arrow(x,ax0,ay0,ax0,ay0-AL,'#e7eaee',2);
+  x.fillStyle='#e7eaee';x.font=`700 ${fs*.9}px Rajdhani,sans-serif`;C('X',ax0+AL+4,ay0+4);C('Y',ax0+5,ay0-AL+2);
+  x.fillStyle='#98a2ad';x.font=`${fs*.75}px ${FONT}`;C('Z = 위아래',ax0,ay0+fs*1.1);
+  x.font=`600 ${fs*.78}px ${FONT}`;C('빨간 점 = 미러 센터 · 빔 위치 실척 · 빔 각도 편차 ×10',10,H-fs*1.5);
+  x.fillStyle='#e7eaee';x.font=`700 ${fs*.9}px Rajdhani,sans-serif`;C(`스테이지  X ${f(q.x,2)}   Y ${f(q.y,2)}   Z ${f(q.z,2)} mm`,10,H-6);
+}
+
+function drawLay(){
+  const [x,W,H]=fit($('lay'));if(!x)return;x.fillStyle='#14171b';x.fillRect(0,0,W,H);
+  const X0=-200,X1=1010,Y0=-60,Y1=820,sc=Math.min(W/(X1-X0),H/(Y1-Y0)),ox=(W-(X1-X0)*sc)/2,oy=(H-(Y1-Y0)*sc)/2;
+  const P=(px,py)=>[ox+(px-X0)*sc,oy+(Y1-py)*sc];
+  x.fillStyle='#0b0d10';const hr=Math.max(1,3.2*sc);for(let i=-200;i<=1000;i+=25)for(let j=-50;j<=810;j+=25){const q=P(i,j);x.fillRect(q[0]-hr/2,q[1]-hr/2,hr,hr)}
+  const box=(x0,y0,x1,y1,fill,label,lx,ly)=>{const a=P(x0,y1),b=P(x1,y0);x.fillStyle=fill;x.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);x.strokeStyle='#4a525d';x.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);x.fillStyle='#c9d0d8';x.font=`600 11px ${FONT}`;const q=P(lx,ly);x.fillText(label,q[0],q[1])};
+  box(-190,-45,-5,45,'#2a3038','UV Laser',-185,55);box(300,150,399,210,'#3b4048','ATT',300,225);
+  box(527.5,230,592.5,480,'#23272d','BET ×3',600,360);{const q=P(600,335);x.fillStyle='#5aa8ff';x.font=`700 11px ${FONT}`;x.fillText('빔 확대 Ø3 → Ø9',q[0],q[1])}box(770,660,900,760,'#2e3339','Scanner',770,775);
+  const lc=P(...LENS);x.strokeStyle='#8a5cff';x.lineWidth=1.5;x.beginPath();x.arc(lc[0],lc[1],60*sc,0,7);x.stroke();x.fillStyle='#98a2ad';x.font=`11px ${FONT}`;x.textAlign='right';x.fillText('F-theta Lens ↓',lc[0]-62*sc-6,lc[1]+4);x.textAlign='left';
+  MIRS.forEach((e,i)=>{const er=G.err[i],q=S.p[i],c=P(e.P[0]+(er.x+q.x)*S.K/4,e.P[1]+(er.y+q.y)*S.K/4);x.fillStyle='#2a2f36';x.fillRect(c[0]-24*sc,c[1]-24*sc,48*sc,48*sc);x.strokeStyle='#4a525d';x.strokeRect(c[0]-24*sc,c[1]-24*sc,48*sc,48*sc)});
+  const nom=[[0,0],[200,0],[200,180],[560,180],[560,540],[820,540],[820,700],[836.42,700]];
+  x.strokeStyle='rgba(231,234,238,.18)';x.setLineDash([4,4]);x.lineWidth=1;x.beginPath();nom.forEach((q,i)=>{const p=P(...q);i?x.lineTo(...p):x.moveTo(...p)});x.stroke();x.setLineDash([]);
+  const proj=q=>{let bp=null,bd=1e9;for(let i=0;i<nom.length-1;i++){const a=nom[i],b=nom[i+1],dx=b[0]-a[0],dy=b[1]-a[1],L2=dx*dx+dy*dy,t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/L2)),c=[a[0]+dx*t,a[1]+dy*t],d=Math.hypot(q[0]-c[0],q[1]-c[1]);if(d<bd){bd=d;bp=c}}return [bp[0]+(q[0]-bp[0])*S.K,bp[1]+(q[1]-bp[1])*S.K]};
+  const pts=R.path.map(q=>P(...proj(q)));
+  x.lineCap='round';x.lineJoin='round';x.strokeStyle='rgba(30,130,255,.45)';x.lineWidth=11;x.beginPath();pts.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.stroke();x.strokeStyle='#2f8cff';x.lineWidth=4;x.stroke();x.strokeStyle='#e6f3ff';x.lineWidth=1.3;x.stroke();
+  {const bo=R.out.B;if(bo&&bo.pi&&pts.length>bo.pi){const sub=pts.slice(bo.pi);x.beginPath();sub.forEach((p,i)=>i?x.lineTo(...p):x.moveTo(...p));x.strokeStyle='rgba(30,130,255,.5)';x.lineWidth=20;x.stroke();x.strokeStyle='#2f8cff';x.lineWidth=8;x.stroke();x.strokeStyle='#e6f3ff';x.lineWidth=2;x.stroke()}}
+  if(R.lost){const p=pts[pts.length-1];x.fillStyle='#ff6a3d';x.beginPath();x.arc(p[0],p[1],5,0,7);x.fill();x.font=`600 12px ${FONT}`;x.fillText('빔 차단',p[0]+7,p[1]+4)}
+  TGT.forEach(id=>{const e=SEQ.find(q=>q.id===id),d=e.ax,q=P(e.P[0],e.P[1]),hl=Math.max(7,10*sc);x.strokeStyle=okId(id)?'#3ccf7a':'#dbe94a';x.lineWidth=3;x.beginPath();x.moveTo(q[0]+d[1]*hl,q[1]+d[0]*hl);x.lineTo(q[0]-d[1]*hl,q[1]-d[0]*hl);x.stroke();centerDot(x,q[0],q[1],2.5)});
+  SEQ.filter(e=>e.k==='m').forEach(e=>{const i=MIRS.indexOf(e);let px=e.P[0],py=e.P[1];if(i>=0){px+=(G.err[i].x+S.p[i].x)*S.K/4;py+=(G.err[i].y+S.p[i].y)*S.K/4}
+    const a=Math.atan2(e.n0[1],e.n0[0])+Math.PI/2+(i>=0?(G.err[i].h+S.k[i].h*MR)*S.K:0),q=P(px,py),L=Math.max(9,12.7*sc*1.4);
+    if(i===S.sel){x.fillStyle='rgba(138,92,255,.3)';x.beginPath();x.arc(q[0],q[1],L+8,0,7);x.fill()}
+    x.strokeStyle=e.fixed?'#7d8793':'#dfe5eb';x.lineWidth=4;x.beginPath();x.moveTo(q[0]-L*Math.cos(a),q[1]+L*Math.sin(a));x.lineTo(q[0]+L*Math.cos(a),q[1]-L*Math.sin(a));x.stroke();
+    if(i>=0){x.fillStyle=i===S.sel?'#cbb6ff':'#e7eaee';x.font='700 13px Rajdhani,sans-serif';x.fillText(e.id,e.P[0]>700?q[0]+L+4:q[0]-L-22,q[1]+(e.P[1]<10?-10:4))}});
+  x.fillStyle='#98a2ad';x.font=`11px ${FONT}`;x.fillText(S.K>1?`빔 편차 ×${S.K} · 스테이지 위치 ×${S.K/4} · 노랑 = Ø20 고정 타깃`:'실제 편차 · 노랑 = Ø20 고정 타깃',8,H-8);
+  const sb=100*sc;x.fillStyle='#e7eaee';x.fillRect(W-sb-10,H-14,sb,2);x.fillText('100 mm',W-sb-10,H-20);
+  MIRS.forEach((e,i)=>{['in','out'].forEach(pt=>{if(!holderOn(i,pt))return;const dO=nrm(add(e.din,e.n0,-2*dot(e.din,e.n0))),d=pt==='in'?e.din:dO,sg=pt==='in'?-1:1,er=G.err[i],q=S.p[i];
+    const c=P(e.P[0]+(er.x+q.x)*S.K/4+sg*d[0]*HD,e.P[1]+(er.y+q.y)*S.K/4+sg*d[1]*HD),hl=Math.max(6,12.7*sc);x.strokeStyle='#ffd23f';x.lineWidth=4;x.lineCap='butt';x.beginPath();x.moveTo(c[0]-d[1]*hl,c[1]-d[0]*hl);x.lineTo(c[0]+d[1]*hl,c[1]+d[0]*hl);x.stroke();
+    x.fillStyle='#ffd23f';x.font='700 11px Rajdhani,sans-serif';x.fillText(pt==='in'?'H-IN':'H-OUT',c[0]+5,c[1]-6)})});
+  layMap={P};
+}
+let layMap;
+$('lay').addEventListener('click',e=>{if(!layMap)return;const b=$('lay').getBoundingClientRect(),mx=e.clientX-b.left,my=e.clientY-b.top;let bi=-1,bd=40;MIRS.forEach((m,i)=>{const q=layMap.P(m.P[0],m.P[1]),d=Math.hypot(q[0]-mx,q[1]-my);if(d<bd){bd=d;bi=i}});if(bi>=0)selMirror(bi)});
+
+function drawWork(c,eng){
+  const [x,W,H]=fit(c);if(!x)return;const cx=W/2,cy=H/2;x.fillStyle='#0d1012';x.fillRect(0,0,W,H);
+  let half=.06;if(R.E)half=Math.max(half,1.25*R.E.e+R.E.dia);half=Math.min(half,180);
+  const sc=Math.min(W,H)/2/half;
+  // 고정 타깃 시편: 동심원 + 십자
+  x.fillStyle='#4a5236';x.fillRect(0,0,W,H);
+  x.strokeStyle='#1d2410';x.lineWidth=1.2;[.02,.05,.1,.25,.5,1,2.5,5].forEach(r=>{if(r*sc>4&&r*sc<W){x.beginPath();x.arc(cx,cy,r*sc,0,7);x.stroke()}});
+  x.beginPath();x.moveTo(cx,0);x.lineTo(cx,H);x.moveTo(0,cy);x.lineTo(W,cy);x.stroke();
+  x.strokeStyle='#ff6a3d';x.setLineDash([5,4]);x.lineWidth=1;x.beginPath();x.arc(cx,cy,TOL_E*sc,0,7);x.stroke();x.setLineDash([]);
+  x.fillStyle='#ffb08f';x.font=`600 12px ${FONT}`;x.fillText('작업면 고정 타깃 · 점선 = 20 µm',8,16);
+  if(R.E){const s=[cx+R.E.x*sc,cy-R.E.y*sc],r=Math.max(R.E.dia/2*sc,2);const g=x.createRadialGradient(s[0],s[1],0,s[0],s[1],r*1.3);g.addColorStop(0,'#ffffff');g.addColorStop(.3,'#d4ecff');g.addColorStop(.6,'#2f8cff');g.addColorStop(.85,'#0a4fd6');g.addColorStop(1,'rgba(10,79,214,0)');x.fillStyle=g;x.beginPath();x.arc(s[0],s[1],r*1.3,0,7);x.fill();
+    if(r<5){x.strokeStyle='#5aa8ff';x.lineWidth=2.5;x.beginPath();x.arc(s[0],s[1],9,0,7);x.stroke()}}
+  else{x.fillStyle='#e7eaee';x.font=`600 15px ${FONT}`;x.fillText('빔이 작업면에 닿지 않습니다',16,H/2-30)}
+  if(R.E&&R.E.e<TOL_E)okRing(x,()=>{x.beginPath();x.rect(3,3,W-6,H-6)},true);
+  const sb=nice(half/2.5);x.fillStyle='#e7eaee';x.fillRect(12,H-16,sb*sc,3);x.font=`600 12px ${FONT}`;x.fillText(sb<1?`${Math.round(sb*1e3)} µm`:`${sb} mm`,12,H-22);
+  if(eng)$('wScale').textContent=`시야 ±${half<1?(half*1e3).toFixed(0)+' µm':half.toFixed(2)+' mm'}`;
+}
+try{if(localStorage.getItem('scribeView')==='eng')view='eng'}catch(e){}
+const openHelp=()=>{$('help').classList.add('show');$('helpClose').focus()};
+const closeHelp=()=>{$('help').classList.remove('show');try{localStorage.setItem('scribeHelpOff',$('helpNo').checked?'1':'')}catch(e){}};
+$('bHelp').onclick=openHelp;$('helpClose').onclick=closeHelp;
+$('help').addEventListener('click',e=>{if(e.target.id==='help')closeHelp()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('help').classList.contains('show'))closeHelp()},true);
+{let off=false;try{off=localStorage.getItem('scribeHelpOff')==='1'}catch(e){}$('helpNo').checked=off;if(!off)openHelp()}
+$('main').className=view;document.querySelectorAll('#vtabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+new ResizeObserver(draw).observe(document.body);
+gen();
+}
+</script>
+</body>
+</html>
