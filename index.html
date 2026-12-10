@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>레이저 광학계 정렬</title>
-<meta name="version" content="1.6">
+<meta name="version" content="1.7">
 <meta name="claude:search" content="레이저 광학계 정렬 게임. UV 355nm 레이저 스크라이버 광학계를 미러 5개로 정렬하는 시뮬레이션 게임. 각 미러 마운트는 X·Y·Z 수동 스테이지 위에 올려져 있어 빔이 미러 중심(기구적 센터)에 오도록 위치를 잡고, 상하·좌우 노브로 다음 지름 30mm 고정 타깃의 정중앙에 빔을 넣는다. 감쇠기, 빔 확대기, 갈바노 스캐너, f-theta 렌즈를 지나 고정된 작업면 타깃까지 빔을 보낸다. 형광 타깃을 직접 보는 작업자 시점과 평면도·수치가 있는 엔지니어 화면을 오간다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
@@ -38,7 +38,7 @@ h1{margin:0;font-size:clamp(22px,2.8vw,32px);line-height:1.05;text-wrap:balance}
 .tabs{display:flex;gap:6px;padding:0 max(2vw,12px) 10px;flex-wrap:wrap}.tabs button{font-weight:700;min-height:44px;padding:0 18px}
 </style>
 <header>
-  <div><h1>레이저 광학계 정렬 <span class="ver" id="verTag" data-ver>v1.6</span></h1>
+  <div><h1>레이저 광학계 정렬 <span class="ver" id="verTag" data-ver>v1.7</span></h1>
   <div class="sub">UV Laser 355 nm → M1 → M2 → ATT → M3 → BET ×3 (빔 확대 Ø3 → Ø9 mm) → M4 → M5 → Scanner → F-theta Lens → 작업면 고정 타깃</div></div>
   <div class="stat">
     <div class="seg" id="diff"><button data-d="0">쉬움</button><button data-d="1" class="on">보통</button><button data-d="2">어려움</button></div>
@@ -246,10 +246,12 @@ td.r,th.r{text-align:right;white-space:nowrap}th{color:var(--mute)}
     <div id="mkForm" role="form"><input type="password" id="mkPw" inputmode="numeric" placeholder="비밀번호" aria-label="비밀번호"><button type="button" class="on" id="mkGo">열기</button></div>
     <div id="mkErr" role="status"></div></div>
   <div id="mkBody">
-    <p class="lead">정렬게임 릴리스 노트 · 현재 버전 <b data-ver>v1.6</b></p>
+    <p class="lead">정렬게임 릴리스 노트 · 현재 버전 <b data-ver>v1.7</b></p>
     <div class="lnk">게임: <code>https://claude.ai/artifact/W7Ka9W7YkXZziwY6A3fdCp</code><br>배포: <code>https://hoonilaser.github.io/laser-align/</code> (저장소 hooniLaser/laser-align, index.html 업로드)<br>시연 영상: <code>https://claude.ai/artifact/ELf8PSLMiCk4U7SdmKJxFz</code></div>
     <h3>버전 규칙</h3>
     <ul><li>업데이트마다 버전업: 작은 수정·추가는 v1.1, v1.2 …, 구조 변경은 v2.0</li><li>제목 옆 배지와 이 화면의 릴리스 노트를 함께 갱신 (업데이트 내역은 도움말에 표시하지 않음)</li><li>GitHub Pages는 새 index.html을 다시 업로드해야 반영</li></ul>
+    <h3>v1.7 · 2026-12-10</h3>
+    <ul><li>미러 선택(1–5) 시 노브 스텝 1/20 자동 설정, 작업면(6) 선택 시 1/500 자동 설정</li></ul>
     <h3>v1.6 · 2026-12-10</h3>
     <ul><li>엔지니어 화면은 제작자 전용: 제작자 비밀번호로 잠금을 풀었을 때만 화면 전환 탭이 보이고, 잠그면 작업자 시점으로 돌아감</li><li>글자 줄바꿈 정리: 작업면·정답으로 이동·와이어 굵기·구간 버튼 등 한 줄 표시</li><li>데스크톱(가로 1100px·세로 600px 이상)에서 게임 화면이 스크롤 없이 한 화면에 들어오도록 배치 변경</li><li>작업자 시점: 타깃·미러 캡 | 평면도 | 조작 패널 3열, 그림 크기는 창 높이에 맞춰 자동 조절</li><li>엔지니어 화면: 평면도·작업면 / 카드 2행 + 조작 패널, 넘치는 칸만 내부 스크롤</li><li>헤더·조작 패널 간격 압축, 화면이 낮으면 보조 설명 일부 숨김</li></ul>
     <h3>v1.5 · 2026-12-10</h3>
@@ -277,7 +279,7 @@ td.r,th.r{text-align:right;white-space:nowrap}th{color:var(--mute)}
   <div class="mfoot"><button id="mkOut" style="display:none">잠그기</button><button id="mkClose">닫기</button></div>
 </div></div>
 <div id="help" role="dialog" aria-modal="true" aria-labelledby="helpT"><div class="hb">
-  <h2 id="helpT">레이저 광학계 정렬 <span class="ver" data-ver>v1.6</span></h2>
+  <h2 id="helpT">레이저 광학계 정렬 <span class="ver" data-ver>v1.7</span></h2>
   <p class="lead">UV Laser에서 나온 빔을 미러 5개로 꺾어 ATT · BET(빔 확대 ×3) · Scanner · F-theta Lens를 지나 작업면 타깃 정중앙에 보내면 클리어입니다.</p>
   <h3>목표</h3>
   <ul><li>미러 M1~M5 각각의 <b>센터 캡</b> 중앙(빨간 점)에 빔이 맞을 것</li><li>모든 <b>Ø20 고정 타깃</b> 중앙에서 0.2 mm 이내 — 맞으면 테두리가 초록으로 바뀝니다</li><li>작업면 타깃 중심에서 <b>20 µm 이내</b>, 빔이 가장자리에서 잘리지 않을 것</li></ul>
@@ -388,8 +390,9 @@ function trace(){
 
 /* ---------- 조작 ---------- */
 $('msel').innerHTML=MIRS.map((m,i)=>`<button data-sel="${i}" data-key="${i+1}"><i></i>${m.id}<span class="kc sm">${i+1}</span></button>`).join('')+'<button id="bWork" data-key="6" title="작업면 타깃 (키 6)"><i></i>작업면<span class="kc sm">6</span></button>';
-const selWork=()=>{S.sel=4;S.hseg=false;S.look='E';S.step=0.002;document.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',+x.dataset.s===0.002));if(view!=='op')$('vtabs').children[0].click();syncInputs();update()};
-const selMirror=i=>{S.sel=i;if(i<=3)S.segI=i;else S.hseg=false;if(S.follow)S.look=NEXT[i];syncInputs();update()};
+const selWork=()=>{S.sel=4;S.hseg=false;S.look='E';setKStep(0.002);if(view!=='op')$('vtabs').children[0].click();syncInputs();update()};
+const setKStep=v=>{S.step=v;document.querySelectorAll('[data-s]').forEach(x=>x.classList.toggle('on',+x.dataset.s===v))};
+const selMirror=i=>{S.sel=i;setKStep(0.05);if(i<=3)S.segI=i;else S.hseg=false;if(S.follow)S.look=NEXT[i];syncInputs();update()};
 document.querySelectorAll('[data-sel]').forEach(b=>b.onclick=()=>selMirror(+b.dataset.sel));
 $('bWork').onclick=selWork;
 function knobSVG(){let t='';for(let i=0;i<36;i++)t+=`<rect x="-2" y="-52" width="4" height="8" rx="1" transform="rotate(${i*10})" fill="#2a2f36"/>`;
